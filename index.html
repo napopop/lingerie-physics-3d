@@ -1,0 +1,1805 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Lingerie &amp; Bust Physics 3D — 2層物理インタラクティブシミュレーター</title>
+<style>
+  :root {
+    --bg: #f5f6fa;
+    --panel: rgba(255, 255, 255, 0.84);
+    --panel-border: rgba(210, 195, 208, 0.55);
+    --text: #2a242b;
+    --muted: #6f6472;
+    --accent: #e06c92;
+    --accent-soft: #fdebf1;
+    --accent-deep: #be4d74;
+    --shadow: 0 10px 30px rgba(42, 30, 44, 0.10);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: radial-gradient(circle at 50% 42%, #ffffff 0%, #f5f6fa 68%, #ebeef5 100%);
+    font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", sans-serif;
+    color: var(--text);
+  }
+  #canvas-wrap { position: fixed; inset: 0; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  canvas.touch-hover { cursor: pointer; }
+  canvas.touch-active { cursor: grabbing; }
+
+  /* ローディングオーバーレイ */
+  #loader {
+    position: fixed; inset: 0; z-index: 100;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(250, 250, 253, 0.96);
+    backdrop-filter: blur(10px);
+    transition: opacity 0.45s ease, visibility 0.45s ease;
+  }
+  #loader.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+  .loader-title { font-size: 18px; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 6px; color: #312534; }
+  .loader-sub { font-size: 12px; color: var(--muted); margin-bottom: 16px; }
+  .loader-bar { width: 240px; height: 7px; border-radius: 99px; background: #ece6ee; overflow: hidden; }
+  .loader-fill { width: 0%; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #f29bb8, #d95d87); transition: width 0.15s ease; }
+
+  /* 左コントロールパネル */
+  #panel {
+    position: fixed; top: 14px; left: 14px; bottom: 14px; width: 266px; z-index: 20;
+    background: var(--panel);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--panel-border);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+    display: flex; flex-direction: column;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    overflow: hidden;
+  }
+  #panel.collapsed { transform: translateX(-286px); }
+  .panel-header {
+    padding: 13px 15px 10px;
+    border-bottom: 1px solid rgba(215, 200, 212, 0.45);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .panel-header h1 { margin: 0; font-size: 13.5px; font-weight: 700; letter-spacing: 0.02em; }
+  .panel-header .badge {
+    font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 99px;
+    background: var(--accent-soft); color: var(--accent-deep);
+  }
+  .panel-body {
+    flex: 1; overflow-y: auto; padding: 11px 13px 16px;
+    scrollbar-width: thin; scrollbar-color: rgba(180,150,170,0.4) transparent;
+  }
+  .sec { margin-bottom: 13px; }
+  .sec-title {
+    font-size: 11px; font-weight: 700; color: var(--muted);
+    letter-spacing: 0.04em; margin-bottom: 6px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sec-val { color: var(--accent-deep); font-weight: 700; font-size: 11px; }
+
+  /* カップ選択グリッド (A-I) */
+  .cup-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
+  .cup-btn {
+    border: 1px solid rgba(205, 190, 204, 0.7);
+    background: rgba(255,255,255,0.85); color: var(--text);
+    border-radius: 7px; padding: 6px 0; font-size: 11.5px; font-weight: 700;
+    cursor: pointer; transition: all 0.14s ease;
+  }
+  .cup-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .cup-btn.active {
+    background: linear-gradient(135deg, #eb7da2, #d45581);
+    color: #fff; border-color: transparent;
+    box-shadow: 0 3px 10px rgba(212, 85, 129, 0.30);
+  }
+
+  /* 着用状態3段トグル */
+  .seg-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .seg-btn {
+    border: 1px solid rgba(205, 190, 204, 0.7);
+    background: rgba(255,255,255,0.88); color: var(--text);
+    border-radius: 9px; padding: 7px 4px; font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: all 0.15s ease; text-align: center;
+  }
+  .seg-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .seg-btn.active {
+    background: #332735; color: #fff; border-color: #332735;
+    box-shadow: 0 3px 10px rgba(45, 32, 48, 0.22);
+  }
+  .seg-btn.bare.active {
+    background: linear-gradient(135deg, #e87296, #c94872);
+    border-color: transparent;
+  }
+
+  /* 全8種ブラグリッド */
+  .bra-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+  .bra-card {
+    display: flex; align-items: center; gap: 7px;
+    border: 1px solid rgba(205, 190, 204, 0.65);
+    background: rgba(255,255,255,0.86);
+    border-radius: 10px; padding: 6px 7px; cursor: pointer;
+    transition: all 0.15s ease; text-align: left;
+  }
+  .bra-card:hover { border-color: var(--accent); background: #fff; transform: translateY(-1px); }
+  .bra-card.active {
+    border-color: var(--accent-deep); background: var(--accent-soft);
+    box-shadow: 0 2px 9px rgba(212, 85, 129, 0.18);
+  }
+  .bra-swatch {
+    width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0;
+    border: 1.5px solid rgba(0,0,0,0.12);
+    box-shadow: inset 0 1px 2px rgba(255,255,255,0.5);
+  }
+  .bra-meta { min-width: 0; }
+  .bra-num { font-size: 9.5px; font-weight: 800; color: var(--muted); line-height: 1; }
+  .bra-name { font-size: 10.5px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* タッチ・動きボタン */
+  .btn-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+  .act-btn {
+    border: 1px solid rgba(205, 190, 204, 0.72);
+    background: rgba(255,255,255,0.90); color: var(--text);
+    border-radius: 9px; padding: 7px 6px; font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: all 0.14s ease;
+  }
+  .act-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .act-btn.active { background: var(--accent); color: #fff; border-color: transparent; }
+
+  .slider-row { display: flex; align-items: center; gap: 8px; }
+  .slider-row input[type=range] { flex: 1; accent-color: var(--accent-deep); height: 4px; cursor: pointer; }
+
+  .hint-box {
+    font-size: 10.5px; line-height: 1.5; color: var(--muted);
+    background: rgba(246, 242, 248, 0.85); border-radius: 10px; padding: 8px 10px;
+    border: 1px solid rgba(215, 200, 212, 0.45);
+  }
+
+  /* パネル開閉ボタン */
+  #panel-toggle {
+    position: fixed; top: 14px; left: 288px; z-index: 25;
+    width: 34px; height: 34px; border-radius: 10px;
+    border: 1px solid var(--panel-border); background: var(--panel);
+    backdrop-filter: blur(10px); box-shadow: var(--shadow);
+    cursor: pointer; font-size: 14px; font-weight: 700; color: var(--text);
+    display: flex; align-items: center; justify-content: center;
+    transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #panel.collapsed + #panel-toggle { left: 14px; }
+
+  /* 右上カメラプリセット＆物理HUD */
+  #top-right {
+    position: fixed; top: 14px; right: 14px; z-index: 20;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+    pointer-events: none;
+  }
+  .cam-bar {
+    pointer-events: auto;
+    display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end;
+    background: var(--panel); backdrop-filter: blur(12px);
+    border: 1px solid var(--panel-border); border-radius: 12px;
+    padding: 5px; box-shadow: var(--shadow);
+  }
+  .cam-btn {
+    border: none; background: transparent; color: var(--text);
+    border-radius: 8px; padding: 5px 9px; font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: all 0.14s ease;
+  }
+  .cam-btn:hover { background: var(--accent-soft); color: var(--accent-deep); }
+  .cam-btn.active { background: #332735; color: #fff; }
+
+  #hud {
+    pointer-events: auto;
+    width: 224px;
+    background: var(--panel); backdrop-filter: blur(12px);
+    border: 1px solid var(--panel-border); border-radius: 14px;
+    padding: 10px 12px; box-shadow: var(--shadow);
+    font-size: 11px;
+  }
+  #hud.hidden { display: none; }
+  .hud-title { font-size: 10.5px; font-weight: 800; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .hud-row { display: flex; justify-content: space-between; margin: 3px 0; font-variant-numeric: tabular-nums; }
+  .hud-k { color: var(--muted); }
+  .hud-v { font-weight: 700; color: var(--text); }
+  .hud-bar { height: 5px; border-radius: 99px; background: #ece6ee; overflow: hidden; margin-top: 2px; margin-bottom: 6px; }
+  .hud-fill { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #ee8bad, #c94673); transition: width 0.08s linear; }
+  .hud-fill.wire { background: linear-gradient(90deg, #7aa7e8, #4d78c4); }
+
+  /* デザイン切替トースト */
+  #toast {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(16px);
+    z-index: 30; opacity: 0; pointer-events: none;
+    background: rgba(42, 33, 46, 0.88); color: #fff;
+    padding: 7px 15px; border-radius: 99px; font-size: 12px; font-weight: 600;
+    backdrop-filter: blur(8px); transition: opacity 0.25s ease, transform 0.25s ease;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 720px) {
+    #panel { width: 242px; }
+    #panel-toggle { left: 262px; }
+    #hud { width: 184px; font-size: 10px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="loader">
+  <div class="loader-title">Lingerie &amp; Bust Physics 3D</div>
+  <div class="loader-sub" id="loader-text">高精細3Dモデル・2層物理データを読み込み中...</div>
+  <div class="loader-bar"><div class="loader-fill" id="loader-fill"></div></div>
+</div>
+
+<div id="canvas-wrap"></div>
+
+<aside id="panel">
+  <div class="panel-header">
+    <h1>3D 物理シミュレーター</h1>
+    <span class="badge" id="status-badge">D / 着用</span>
+  </div>
+  <div class="panel-body">
+
+    <!-- カップサイズ選択 -->
+    <div class="sec">
+      <div class="sec-title">
+        <span>カップサイズ（形状＋物理連動）</span>
+        <span class="sec-val" id="cup-info">Dカップ · 410g</span>
+      </div>
+      <div class="cup-grid" id="cup-grid"></div>
+    </div>
+
+    <!-- ブラ着用 / 緩め / 素胸 -->
+    <div class="sec">
+      <div class="sec-title">
+        <span>ランジェリー状態（2層抵抗比較）</span>
+        <span class="sec-val" id="bra-state-label">ワイヤー支持 100%</span>
+      </div>
+      <div class="seg-3">
+        <button class="seg-btn active" data-bra-mode="on">ブラ着用</button>
+        <button class="seg-btn" data-bra-mode="loose">ホック緩め</button>
+        <button class="seg-btn bare" data-bra-mode="off">外す（素胸）</button>
+      </div>
+    </div>
+
+    <!-- 全8種ブラデザイン -->
+    <div class="sec">
+      <div class="sec-title">
+        <span>ブラデザイン（全8種）</span>
+        <span class="sec-val" id="design-label">01 Sweet Lace</span>
+      </div>
+      <div class="bra-grid" id="bra-grid"></div>
+    </div>
+
+    <!-- タッチモード -->
+    <div class="sec">
+      <div class="sec-title"><span>タッチ操作モード</span></div>
+      <div class="seg-3">
+        <button class="seg-btn active" data-touch-mode="grab">揉む・寄せる</button>
+        <button class="seg-btn" data-touch-mode="poke">指で押す</button>
+        <button class="seg-btn" data-touch-mode="flick">弾く・揺らす</button>
+      </div>
+    </div>
+
+    <!-- 柔らかさ微調整 -->
+    <div class="sec">
+      <div class="sec-title">
+        <span>柔らかさ・揺れ感度</span>
+        <span class="sec-val" id="soft-val">リアル標準 (1.0x)</span>
+      </div>
+      <div class="slider-row">
+        <input type="range" id="soft-slider" min="0.6" max="1.6" step="0.05" value="1.0" />
+      </div>
+    </div>
+
+    <!-- 物理モーションテスト -->
+    <div class="sec">
+      <div class="sec-title"><span>モーション物理テスト</span></div>
+      <div class="btn-row">
+        <button class="act-btn" id="btn-jump">ジャンプ落下</button>
+        <button class="act-btn" id="btn-shake">左右シェイク</button>
+        <button class="act-btn" id="btn-walk">歩行揺れ: OFF</button>
+        <button class="act-btn active" id="btn-breath">呼吸: ON</button>
+      </div>
+    </div>
+
+    <!-- 表示オプション -->
+    <div class="sec">
+      <div class="sec-title"><span>表示オプション</span></div>
+      <div class="btn-row">
+        <button class="act-btn active" id="btn-hair">ロングヘア: ON</button>
+        <button class="act-btn active" id="btn-hud">物理HUD: ON</button>
+      </div>
+    </div>
+
+    <div class="hint-box">
+      <b>操作ガイド</b><br>
+      ・<b>胸／ブラ上をドラッグ</b>：直接触る・押し込む・寄せる・離して揺らす<br>
+      ・<b>背景をドラッグ／ホイール</b>：360°回転＆ズーム<br>
+      ・ホックを外すとワイヤー支えが解放され、重力で自然に垂れ揺れします
+    </div>
+  </div>
+</aside>
+<button id="panel-toggle" title="パネル開閉">◀</button>
+
+<div id="top-right">
+  <div class="cam-bar" id="cam-bar">
+    <button class="cam-btn active" data-cam="ref34">標準 3/4</button>
+    <button class="cam-btn" data-cam="front">正面</button>
+    <button class="cam-btn" data-cam="bust">胸元アップ</button>
+    <button class="cam-btn" data-cam="sidebone">脇・サイドボーン</button>
+    <button class="cam-btn" data-cam="back">背面</button>
+  </div>
+  <div id="hud">
+    <div class="hud-title">
+      <span>2層リアルタイム物理計測</span>
+      <span id="hud-fps">60 FPS</span>
+    </div>
+    <div class="hud-row"><span class="hud-k">片胸質量 / 固有周波数</span><span class="hud-v" id="hud-mass">410g · 3.35Hz</span></div>
+    <div class="hud-row"><span class="hud-k">ワイヤー・ボーン支持</span><span class="hud-v" id="hud-support">100%</span></div>
+    <div class="hud-bar"><div class="hud-fill wire" id="hud-bar-wire" style="width:100%"></div></div>
+    <div class="hud-row"><span class="hud-k">押込深さ / 組織反発</span><span class="hud-v" id="hud-indent">0.0 mm · 0.0 N</span></div>
+    <div class="hud-bar"><div class="hud-fill" id="hud-bar-indent"></div></div>
+    <div class="hud-row"><span class="hud-k">変位 (左 / 右)</span><span class="hud-v" id="hud-disp">0.0 / 0.0 mm</span></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// ============================================================================
+// 1. カップサイズ（A〜I）生体力学データ＆モーフ重みテーブル
+//    比較.jpg準拠：小さいほど張り・高周波、大きいほど質量増・垂れ・低周波大揺れ
+// ============================================================================
+const CUP_SPECS = {
+  A: { weights: [1.00, 0.00, 0.00], mass: 125,  freq: 4.80, damp: 0.44, dropBare: 0.003, soft: 0.62, maxDisp: 0.015, indentMax: 0.011 },
+  B: { weights: [0.65, 0.00, 0.00], mass: 200,  freq: 4.30, damp: 0.40, dropBare: 0.005, soft: 0.74, maxDisp: 0.019, indentMax: 0.014 },
+  C: { weights: [0.32, 0.00, 0.00], mass: 295,  freq: 3.80, damp: 0.36, dropBare: 0.008, soft: 0.87, maxDisp: 0.023, indentMax: 0.017 },
+  D: { weights: [0.00, 0.00, 0.00], mass: 410,  freq: 3.35, damp: 0.33, dropBare: 0.012, soft: 1.00, maxDisp: 0.028, indentMax: 0.021 },
+  E: { weights: [0.00, 0.50, 0.00], mass: 545,  freq: 2.95, damp: 0.30, dropBare: 0.016, soft: 1.14, maxDisp: 0.033, indentMax: 0.024 },
+  F: { weights: [0.00, 1.00, 0.00], mass: 705,  freq: 2.60, damp: 0.27, dropBare: 0.021, soft: 1.28, maxDisp: 0.039, indentMax: 0.028 },
+  G: { weights: [0.00, 0.60, 0.38], mass: 880,  freq: 2.32, damp: 0.25, dropBare: 0.026, soft: 1.40, maxDisp: 0.044, indentMax: 0.031 },
+  H: { weights: [0.00, 0.25, 0.72], mass: 1060, freq: 2.08, damp: 0.23, dropBare: 0.031, soft: 1.52, maxDisp: 0.049, indentMax: 0.034 },
+  I: { weights: [0.00, 0.00, 1.00], mass: 1260, freq: 1.88, damp: 0.21, dropBare: 0.036, soft: 1.64, maxDisp: 0.055, indentMax: 0.037 },
+};
+
+// ============================================================================
+// 2. BRA COLLECTION SHEET 全8種デザイン定義
+// ============================================================================
+const BRA_DESIGNS = [
+  {
+    id: '01', name: 'Sweet Lace', jp: 'スイートレース', swatch: '#f5b8cb',
+    moldCol: 'web_tex/bra01_mold_col.jpg', moldNrm: 'web_tex/shared_mold_plain_nrm.jpg',
+    laceCol: 'web_tex/bra01_lace_col.png', laceNrm: 'web_tex/shared_lace_full_nrm.jpg',
+    bandCol: 'web_tex/bra01_band_col.jpg', bandNrm: 'web_tex/shared_band_nrm.jpg',
+    showLace: true, showUnderLace: true, doubleStrap: false, showRuffle: false, showCharm: true,
+    colors: { lining: '#fbe9ee', sidebone: '#f4c6d5', trim: '#f2c1d1', ribbon: '#f4b1c7', strap: '#f4bed0', ruffle: '#f4c6d5', metal: '#e0dce3', pearl: '#fcf7f9' },
+    padStiff: 1.00,
+  },
+  {
+    id: '02', name: 'Floral Emb.', jp: 'フローラル刺繍', swatch: '#a997d6',
+    moldCol: 'web_tex/bra02_mold_col.jpg', moldNrm: 'web_tex/shared_mold_plain_nrm.jpg',
+    laceCol: 'web_tex/bra02_lace_col.png', laceNrm: 'web_tex/shared_lace_full_nrm.jpg',
+    bandCol: 'web_tex/bra02_band_col.jpg', bandNrm: 'web_tex/shared_band_nrm.jpg',
+    showLace: true, showUnderLace: true, doubleStrap: true, showRuffle: false, showCharm: true,
+    colors: { lining: '#efebf8', sidebone: '#b7a8db', trim: '#b0a0d6', ribbon: '#ede8f7', strap: '#ada0d4', ruffle: '#b7a8db', metal: '#dedae6', pearl: '#fbf9ff' },
+    padStiff: 1.05,
+  },
+  {
+    id: '03', name: 'Blue Flower', jp: 'ブルーフラワー', swatch: '#8ab8e8',
+    moldCol: 'web_tex/bra03_mold_col.jpg', moldNrm: 'web_tex/bra03_mold_nrm.jpg',
+    laceCol: 'web_tex/bra03_lace_col.png', laceNrm: 'web_tex/shared_lace_trim_nrm.jpg',
+    bandCol: 'web_tex/bra03_band_col.jpg', bandNrm: 'web_tex/shared_band_nrm.jpg',
+    showLace: true, showUnderLace: true, doubleStrap: false, showRuffle: false, showCharm: true,
+    colors: { lining: '#f9f7f4', sidebone: '#f2efe9', trim: '#eeeae3', ribbon: '#8ab8e8', strap: '#f0ede6', ruffle: '#f2efe9', metal: '#e2e2e5', pearl: '#fcfcfc' },
+    padStiff: 1.02,
+  },
+  {
+    id: '04', name: 'Sexy Lace', jp: 'セクシーブラック', swatch: '#221f24',
+    moldCol: 'web_tex/bra04_mold_col.jpg', moldNrm: 'web_tex/shared_mold_plain_nrm.jpg',
+    laceCol: 'web_tex/bra04_lace_col.png', laceNrm: 'web_tex/shared_lace_full_nrm.jpg',
+    bandCol: 'web_tex/bra04_band_col.jpg', bandNrm: 'web_tex/shared_band_nrm.jpg',
+    showLace: true, showUnderLace: true, doubleStrap: false, showRuffle: false, showCharm: true,
+    colors: { lining: '#2a2328', sidebone: '#1c1a1e', trim: '#19171b', ribbon: '#151317', strap: '#1b191d', ruffle: '#1c1a1e', metal: '#d8b468', pearl: '#e8cb80' },
+    padStiff: 0.90,
+  },
+  {
+    id: '05', name: 'Ruffle', jp: 'パステルフリル', swatch: '#9bc2ec',
+    moldCol: 'web_tex/bra05_mold_col.jpg', moldNrm: 'web_tex/bra05_mold_nrm.jpg',
+    laceCol: null, laceNrm: null,
+    bandCol: 'web_tex/bra05_band_col.jpg', bandNrm: 'web_tex/shared_band_nrm.jpg',
+    showLace: false, showUnderLace: false, doubleStrap: false, showRuffle: true, showCharm: true,
+    colors: { lining: '#eef5fc', sidebone: '#b2cce8', trim: '#a6c4e3', ribbon: '#98bce3', strap: '#a6c4e3', ruffle: '#bad4f0', metal: '#dde2ea', pearl: '#f8fbff' },
+    padStiff: 1.08,
+  },
+  {
+    id: '06', name: 'Rose Emb.', jp: 'ローズ刺繍', swatch: '#f0dec4',
+    moldCol: 'web_tex/bra06_mold_col.jpg', moldNrm: 'web_tex/bra06_mold_nrm.jpg',
+    laceCol: 'web_tex/bra06_lace_col.png', laceNrm: 'web_tex/shared_lace_trim_nrm.jpg',
+    bandCol: 'web_tex/bra06_band_col.jpg', bandNrm: 'web_tex/shared_band_nrm.jpg',
+    showLace: true, showUnderLace: true, doubleStrap: false, showRuffle: false, showCharm: true,
+    colors: { lining: '#fbf5eb', sidebone: '#f3e8d7', trim: '#eee1cd', ribbon: '#f3e6d3', strap: '#efe2cf', ruffle: '#f3e8d7', metal: '#e6d3a7', pearl: '#fffaf0' },
+    padStiff: 1.02,
+  },
+  {
+    id: '07', name: 'Stripe', jp: 'モーブストライプ', swatch: '#bc8597',
+    moldCol: 'web_tex/bra07_mold_col.jpg', moldNrm: 'web_tex/bra07_mold_nrm.jpg',
+    laceCol: null, laceNrm: null,
+    bandCol: 'web_tex/bra07_band_col.jpg', bandNrm: 'web_tex/shared_band_nrm.jpg',
+    showLace: false, showUnderLace: false, doubleStrap: false, showRuffle: false, showCharm: false,
+    colors: { lining: '#e8cfd6', sidebone: '#bd8a9b', trim: '#b47f91', ribbon: '#633a46', strap: '#b68294', ruffle: '#bd8a9b', metal: '#c9a8b2', pearl: '#e8cfd6' },
+    padStiff: 1.15,
+  },
+  {
+    id: '08', name: 'Luxury Lace', jp: 'ラグジュアリー', swatch: '#cbb8e8',
+    moldCol: 'web_tex/bra08_mold_col.jpg', moldNrm: 'web_tex/bra08_mold_nrm.jpg',
+    laceCol: 'web_tex/bra08_lace_col.png', laceNrm: 'web_tex/shared_lace_trim_nrm.jpg',
+    bandCol: 'web_tex/bra08_band_col.jpg', bandNrm: 'web_tex/shared_band_nrm.jpg',
+    showLace: true, showUnderLace: true, doubleStrap: false, showRuffle: false, showCharm: true,
+    colors: { lining: '#faf8fc', sidebone: '#f1eef5', trim: '#ebe6f0', ribbon: '#bfa9e0', strap: '#c9bce3', ruffle: '#f1eef5', metal: '#e0dce8', pearl: '#fdfaff' },
+    padStiff: 1.00,
+  },
+];
+
+// ============================================================================
+// 3. Three.js シーン・スタジオライティング初期化
+// ============================================================================
+const container = document.getElementById('canvas-wrap');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.03;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+// プラスチック反射を抑えた清潔な白スタジオ環境マップ
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.045).texture;
+scene.environmentIntensity = 0.34;
+pmrem.dispose();
+
+// ソフト3点スタジオ照明（日本人女性の滑らかな肌＆レース刺繍凹凸を引き立てる）
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0xf2e4e8, 0.92);
+scene.add(hemiLight);
+
+const keyLight = new THREE.DirectionalLight(0xfff9f5, 1.55);
+keyLight.position.set(0.85, 0.95, 1.45);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.camera.near = 0.2;
+keyLight.shadow.camera.far = 4.0;
+keyLight.shadow.camera.left = -0.45;
+keyLight.shadow.camera.right = 0.45;
+keyLight.shadow.camera.top = 0.45;
+keyLight.shadow.camera.bottom = -0.45;
+keyLight.shadow.bias = -0.0004;
+keyLight.shadow.radius = 4;
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0xf3f6ff, 0.72);
+fillLight.position.set(-1.15, 0.35, 1.05);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0xfff4f8, 0.68);
+rimLight.position.set(-0.35, 0.65, -1.35);
+scene.add(rimLight);
+
+const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.04, 10);
+camera.position.set(0.27, 0.035, 0.67);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.075;
+controls.target.set(0.0, -0.012, 0.025);
+controls.minDistance = 0.26;
+controls.maxDistance = 1.35;
+controls.minPolarAngle = 0.25;
+controls.maxPolarAngle = Math.PI - 0.35;
+controls.enablePan = false;
+controls.update();
+
+// 3Dタッチインジケーター（指先接触点＆押込圧の視覚フィードバック）
+const touchIndicator = new THREE.Group();
+const ringGeo = new THREE.RingGeometry(0.011, 0.0155, 32);
+const ringMat = new THREE.MeshBasicMaterial({ color: 0xe66c96, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthTest: false });
+const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+const dotGeo = new THREE.CircleGeometry(0.005, 24);
+const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthTest: false });
+const dotMesh = new THREE.Mesh(dotGeo, dotMat);
+touchIndicator.add(ringMesh, dotMesh);
+touchIndicator.renderOrder = 20;
+touchIndicator.visible = false;
+scene.add(touchIndicator);
+
+// ============================================================================
+// 4. グローバル状態管理・キャラクター参照
+// ============================================================================
+const state = {
+  cup: 'D',
+  braMode: 'on',        // 'on' | 'loose' | 'off'
+  designId: '01',
+  touchMode: 'grab',    // 'grab' | 'poke' | 'flick'
+  softMult: 1.0,
+  walkOn: false,
+  breathOn: true,
+  hairOn: true,
+  hudOn: true,
+  // 滑らかなモーフ補間値
+  curCupW: [0, 0, 0],
+  tgtCupW: [0, 0, 0],
+  // Bra_Support の物理スプリング状態（ホックを外すと重力でぽよんと解放される！）
+  braSupport: 1.0,
+  braSupportVel: 0.0,
+  braSupportTarget: 1.0,
+  braOpacity: 1.0,
+  braDropOffset: 0.0,
+  // モーション経過時間
+  time: 0,
+  walkPhase: 0,
+};
+
+// パーツ・マテリアル・変形キャッシュ
+const partsByName = new Map();     // パーツ名 -> Mesh[]
+const materialsByName = new Map(); // マテリアル名 -> Material
+const deformableMeshes = [];       // CPU物理変形対象データ
+const braRootObjects = [];         // 全18ブラパーツのメッシュ
+const hitTargetsBody = [];         // 素胸レイキャスト対象
+const hitTargetsBra = [];          // ブラ着用時レイキャスト対象
+let bodyMesh = null;
+let hairRoot = null;
+let charRoot = null;
+
+// Three.js (Y-up) 空間の解剖学的基準点（Blender Z-up から (x, z, -y) 変換済み）
+const PIVOT_L = new THREE.Vector3(+0.074, -0.007, +0.070); // 画面右（モデルの左胸）
+const PIVOT_R = new THREE.Vector3(-0.074, -0.007, +0.070); // 画面左（モデルの右胸）
+const NIP_L   = new THREE.Vector3(+0.0802, -0.0032, +0.1222);
+const NIP_R   = new THREE.Vector3(-0.0802, -0.0032, +0.1222);
+
+function smootherstep(e0, e1, x) {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+// パーツごとの構造剛性（2層ブラ物理：カップは柔らかく追従、ワイヤー・サイドボーンは強固に支える）
+function getPartLayerProfile(partName) {
+  if (partName === 'Body_Torso') {
+    return { kind: 'body', follow: 1.00, ripple: 1.00, indent: 1.00, rigidDamp: 1.00 };
+  }
+  if (partName === 'Bra_Cup_Mold_L' || partName === 'Bra_Cup_Mold_R') {
+    return { kind: 'bra_cup', follow: 0.84, ripple: 0.42, indent: 0.68, rigidDamp: 1.35 };
+  }
+  if (partName === 'Bra_Lace_L' || partName === 'Bra_Lace_R' || partName === 'Bra_Ruffle_05') {
+    return { kind: 'bra_lace', follow: 0.86, ripple: 0.54, indent: 0.72, rigidDamp: 1.25 };
+  }
+  if (partName === 'Bra_Ribbon' || partName === 'Bra_Charm' || partName === 'Bra_Gore') {
+    return { kind: 'bra_center', follow: 0.34, ripple: 0.14, indent: 0.15, rigidDamp: 1.8 };
+  }
+  if (partName === 'Bra_Wire_Channel') {
+    return { kind: 'bra_wire', follow: 0.24, ripple: 0.08, indent: 0.12, rigidDamp: 2.2 };
+  }
+  if (partName === 'Bra_SideBone_L' || partName === 'Bra_SideBone_R') {
+    return { kind: 'bra_sidebone', follow: 0.16, ripple: 0.05, indent: 0.08, rigidDamp: 2.5 };
+  }
+  if (partName === 'Bra_Straps' || partName === 'Bra_Straps_Double' || partName === 'Bra_Rings') {
+    return { kind: 'bra_strap', follow: 0.45, ripple: 0.12, indent: 0.10, rigidDamp: 1.8 };
+  }
+  return { kind: 'bra_band', follow: 0.10, ripple: 0.03, indent: 0.05, rigidDamp: 2.4 };
+}
+
+/**
+ * メッシュのベース頂点・モーフデルタ・左右胸ウェイトを一度だけ前計算し、
+ * 60fpsでゼロGC・超高速なCPUリアルタイム頂点物理変形を可能にする。
+ */
+function prepareDeformableMesh(mesh, partName) {
+  const geo = mesh.geometry;
+  const posAttr = geo.attributes.position;
+  const nrmAttr = geo.attributes.normal;
+  const count = posAttr.count;
+
+  const basePos = new Float32Array(posAttr.array);
+  const baseNrm = nrmAttr ? new Float32Array(nrmAttr.array) : null;
+  const morphedPos = new Float32Array(count * 3);
+  const morphedNrm = baseNrm ? new Float32Array(count * 3) : null;
+
+  // モーフターゲット（Cup_A, Cup_F, Cup_I, Bra_Support）のデルタ配列を取得
+  const dict = mesh.morphTargetDictionary || {};
+  const mPosList = geo.morphAttributes.position || [];
+  const mNrmList = geo.morphAttributes.normal || [];
+
+  const getDelta = (list, keyName) => {
+    const idx = dict[keyName];
+    if (idx === undefined || !list[idx]) return null;
+    return new Float32Array(list[idx].array);
+  };
+
+  const dPosA   = getDelta(mPosList, 'Cup_A');
+  const dPosF   = getDelta(mPosList, 'Cup_F');
+  const dPosI   = getDelta(mPosList, 'Cup_I');
+  const dPosSup = getDelta(mPosList, 'Bra_Support');
+
+  const dNrmA   = getDelta(mNrmList, 'Cup_A');
+  const dNrmF   = getDelta(mNrmList, 'Cup_F');
+  const dNrmI   = getDelta(mNrmList, 'Cup_I');
+  const dNrmSup = getDelta(mNrmList, 'Bra_Support');
+
+  // GPUモーフを無効化してCPU統合管理に一本化（レイキャストと物理の完全一致を保証）
+  if (mesh.morphTargetInfluences) {
+    for (let i = 0; i < mesh.morphTargetInfluences.length; i++) {
+      mesh.morphTargetInfluences[i] = 0;
+    }
+  }
+
+  const profile = getPartLayerProfile(partName);
+  const isBody = profile.kind === 'body';
+
+  // アクティブ変形頂点インデックスと解剖学的ウェイトを抽出
+  const activeIdx = [];
+  const wLeft = [];
+  const wRight = [];
+  const wRipple = [];
+  const wLower = [];
+  const wUpperSpill = [];
+
+  for (let i = 0; i < count; i++) {
+    const x = basePos[i * 3];
+    const y = basePos[i * 3 + 1];
+    const z = basePos[i * 3 + 2];
+
+    let wl = 0, wr = 0, wrp = 0, wlo = 0, wup = 0;
+
+    if (profile.kind === 'bra_center') {
+      // 中央リボン・ゴアは左右平均にわずかに追従
+      const mask = smootherstep(-0.08, -0.02, y) * smootherstep(0.06, 0.00, y);
+      wl = 0.5 * mask; wr = 0.5 * mask; wrp = 0.25 * mask;
+    } else if (z > 0.005 && y > -0.175 && y < 0.145 && Math.abs(x) < 0.175) {
+      // 各胸の解剖学的影響半径（胸壁ピボット基準）
+      const evalSide = (piv, nip, sideSign) => {
+        const dx = (x - piv.x) / 0.078;
+        const dy = (y - piv.y) / (y >= piv.y ? 0.082 : 0.072);
+        const r = Math.hypot(dx, dy);
+        // 前方への突出度（胸壁付近は0、カップ頂点・乳首ほど1.0）
+        const frontW = smootherstep(0.028, 0.105, z);
+        // 胸骨中央の自然な分離（反対側への滲みを防ぐ）
+        const sideMask = sideSign > 0 ? smootherstep(-0.004, 0.024, x) : smootherstep(0.004, -0.024, x);
+        const radW = smootherstep(1.22, 0.05, r);
+        const w = radW * frontW * sideMask;
+
+        // 二次表層リップル重み（乳首・下乳の柔らかい脂肪層ほど大きい）
+        const dn = Math.hypot((x - nip.x) / 0.068, (y - nip.y) / 0.062);
+        const rip = smootherstep(1.25, 0.0, dn) * smootherstep(0.055, 0.118, z) * sideMask;
+        // 下乳重み（重力垂れ＆下からの揺れ返りが強いゾーン）
+        const low = w * smootherstep(0.035, -0.048, y);
+        // 上カップ溢れ（ブラ着用時に強く押すとカップ上辺の素肌がむにゅっと盛り上がる！）
+        const upSpill = isBody ? (smootherstep(0.005, 0.065, y) * smootherstep(0.105, 0.048, y) * smootherstep(0.045, 0.098, z) * sideMask * radW) : 0;
+        return { w, rip, low, upSpill };
+      };
+
+      const resL = evalSide(PIVOT_L, NIP_L, +1);
+      const resR = evalSide(PIVOT_R, NIP_R, -1);
+
+      // ストラップはカップ頂点接続部付近のみ滑らかに追従
+      let strapFade = 1.0;
+      if (profile.kind === 'bra_strap') {
+        strapFade = smootherstep(0.155, 0.055, y) * smootherstep(0.01, 0.08, z);
+      }
+
+      wl  = resL.w * strapFade;
+      wr  = resR.w * strapFade;
+      wrp = Math.max(resL.rip, resR.rip) * strapFade;
+      wlo = Math.max(resL.low, resR.low) * strapFade;
+      wup = Math.max(resL.upSpill, resR.upSpill);
+    }
+
+    if (wl > 0.002 || wr > 0.002 || wup > 0.002) {
+      activeIdx.push(i);
+      wLeft.push(wl);
+      wRight.push(wr);
+      wRipple.push(wrp);
+      wLower.push(wlo);
+      wUpperSpill.push(wup);
+    }
+  }
+
+  const entry = {
+    mesh, partName, profile, count,
+    posAttr, nrmAttr,
+    basePos, baseNrm, morphedPos, morphedNrm,
+    dPosA, dPosF, dPosI, dPosSup,
+    dNrmA, dNrmF, dNrmI, dNrmSup,
+    activeIdx: new Uint32Array(activeIdx),
+    wLeft: new Float32Array(wLeft),
+    wRight: new Float32Array(wRight),
+    wRipple: new Float32Array(wRipple),
+    wLower: new Float32Array(wLower),
+    wUpperSpill: new Float32Array(wUpperSpill),
+    lastMorphKey: '',
+  };
+
+  // 初回モーフ反映
+  rebuildMorphedBase(entry, 0, 0, 0, 1.0, true);
+  deformableMeshes.push(entry);
+}
+
+/**
+ * カップサイズ(A..I)とBra_Support変化時のみベース形状キャッシュを再計算
+ */
+function rebuildMorphedBase(entry, wA, wF, wI, wSup, forceAll = false) {
+  const { count, basePos, baseNrm, morphedPos, morphedNrm,
+          dPosA, dPosF, dPosI, dPosSup, dNrmA, dNrmF, dNrmI, dNrmSup,
+          posAttr, nrmAttr } = entry;
+  const sup = dPosSup ? wSup : 0;
+  const key = `${wA.toFixed(4)}_${wF.toFixed(4)}_${wI.toFixed(4)}_${sup.toFixed(4)}`;
+  if (!forceAll && entry.lastMorphKey === key) return false;
+  entry.lastMorphKey = key;
+
+  const pOut = posAttr.array;
+  const nOut = nrmAttr ? nrmAttr.array : null;
+
+  for (let i = 0, len = count * 3; i < len; i++) {
+    let p = basePos[i];
+    if (dPosA && wA > 1e-5)   p += dPosA[i] * wA;
+    if (dPosF && wF > 1e-5)   p += dPosF[i] * wF;
+    if (dPosI && wI > 1e-5)   p += dPosI[i] * wI;
+    if (dPosSup && sup > 1e-5) p += dPosSup[i] * sup;
+    morphedPos[i] = p;
+    pOut[i] = p;
+
+    if (baseNrm && morphedNrm && nOut) {
+      let n = baseNrm[i];
+      if (dNrmA && wA > 1e-5)   n += dNrmA[i] * wA;
+      if (dNrmF && wF > 1e-5)   n += dNrmF[i] * wF;
+      if (dNrmI && wI > 1e-5)   n += dNrmI[i] * wI;
+      if (dNrmSup && sup > 1e-5) n += dNrmSup[i] * sup;
+      morphedNrm[i] = n;
+      nOut[i] = n;
+    }
+  }
+  posAttr.needsUpdate = true;
+  if (nrmAttr) nrmAttr.needsUpdate = true;
+  return true;
+}
+
+// ============================================================================
+// 5. 超リアル2層・2段生体力学物理エンジン（240Hz サブステップ安定積分）
+// ============================================================================
+function makeBreastOsc() {
+  return {
+    // 一次質量（乳腺＋主要脂肪）
+    p: new THREE.Vector3(),
+    v: new THREE.Vector3(),
+    // 二次表層リップル（脂肪波＋乳首遅延揺れ）
+    s: new THREE.Vector3(),
+    vs: new THREE.Vector3(),
+    // 2層目ブラカップの独立遅延変位（ブラ着用時のパッド位相差）
+    bp: new THREE.Vector3(),
+    bv: new THREE.Vector3(),
+    // 外部タッチ力・グラブ目標
+    extF: new THREE.Vector3(),
+    // ポアソン体積保存の局所指押込（接触点・法線・現在深さ・目標深さ）
+    indentPt: new THREE.Vector3(),
+    indentNrm: new THREE.Vector3(0, 0, 1),
+    indentDepth: 0,
+    indentTarget: 0,
+    indentVel: 0,
+    indentRadius: 0.040,
+    // 上カップ溢れ量
+    spill: 0,
+  };
+}
+
+const phys = {
+  L: makeBreastOsc(), // 画面右（+X）
+  R: makeBreastOsc(), // 画面左（-X）
+  // 身体全体の微細なモーション加速度（歩行・ジャンプ・シェイクの慣性入力）
+  bodyPos: new THREE.Vector3(),
+  bodyVel: new THREE.Vector3(),
+  bodyAcc: new THREE.Vector3(),
+  jumpY: 0,
+  jumpVy: 0,
+  jumping: false,
+  shakePhase: 0,
+  shakeAmp: 0,
+  // 計測用HUD値
+  lastIndentMm: 0,
+  lastForceN: 0,
+};
+
+/**
+ * 1サブステップ（dt = 1/240s）の物理積分
+ */
+function stepPhysicsSub(dt) {
+  const spec = CUP_SPECS[state.cup];
+  const design = BRA_DESIGNS.find(d => d.id === state.designId) || BRA_DESIGNS[0];
+
+  // ブラ着用度（on=1.0, loose=0.45, off=0.0）
+  const braFactor = state.braSupport;
+  const padStiff = design.padStiff;
+  const softInv = 1.0 / state.softMult;
+
+  // 1) Bra_Support スプリング（ホックを外すと重力で一気に解放バウンド！）
+  const supK = state.braMode === 'off' ? 68.0 : 52.0;
+  const supD = state.braMode === 'off' ? 7.2  : 9.8;
+  const supAcc = (state.braSupportTarget - state.braSupport) * supK - state.braSupportVel * supD;
+  state.braSupportVel += supAcc * dt;
+  state.braSupport = Math.max(0.0, Math.min(1.12, state.braSupport + state.braSupportVel * dt));
+
+  // ホック解除中の急激な支持低下はそのまま胸への下向き落下インパルスを生む！
+  const supDropImpulseY = Math.min(0, state.braSupportVel) * (0.042 + spec.dropBare * 2.2);
+
+  // 2) 身体モーション（ジャンプ・シェイク・歩行・深呼吸）による慣性加速度
+  let accX = 0, accY = 0, accZ = 0;
+
+  if (phys.jumping) {
+    phys.jumpVy -= 9.81 * dt;
+    phys.jumpY += phys.jumpVy * dt;
+    if (phys.jumpY <= 0) {
+      // 着地衝撃！現実どおり上向きの急ブレーキ → 胸に強烈な下向き慣性！
+      const impact = Math.abs(phys.jumpVy);
+      phys.jumpY = 0;
+      phys.jumpVy = 0;
+      phys.jumping = false;
+      const imp = impact * (0.048 + spec.soft * 0.022) * state.softMult;
+      phys.L.v.y -= imp * 1.02;
+      phys.R.v.y -= imp * 0.98;
+      phys.L.v.z += imp * 0.22;
+      phys.R.v.z += imp * 0.22;
+      phys.L.vs.y -= imp * 0.35;
+      phys.R.vs.y -= imp * 0.35;
+    } else {
+      // 空中浮遊時は無重力感（少し上にフワッと浮く！）
+      accY += 7.2;
+    }
+  }
+
+  if (phys.shakeAmp > 0.001) {
+    phys.shakePhase += dt * 15.5;
+    accX += Math.sin(phys.shakePhase) * phys.shakeAmp * 16.5;
+    phys.shakeAmp *= Math.exp(-dt * 2.4);
+  }
+
+  if (state.walkOn) {
+    state.walkPhase += dt * 7.6; // 自然な歩行テンポ (~1.9歩/秒)
+    const wp = state.walkPhase;
+    // 歩行は縦の2倍周波数バウンド＋左右の交互スウェイ＋微小な前後ねじり！
+    accY += Math.cos(wp * 2.0) * 3.1;
+    accX += Math.sin(wp) * 1.45;
+    accZ += Math.sin(wp * 2.0 + 0.5) * 0.75;
+  }
+
+  // 各胸の自然角振動数 omega = 2 * pi * f
+  const omega = 2.0 * Math.PI * spec.freq * Math.sqrt(softInv);
+  const kBase = omega * omega;
+  const cBase = 2.0 * spec.damp * omega * (1.0 + braFactor * 0.52);
+
+  // 左右それぞれの2層・2段物理更新
+  const updateOne = (osc, other, sideSign) => {
+    const p = osc.p, v = osc.v, s = osc.s, vs = osc.vs, bp = osc.bp, bv = osc.bv;
+
+    // 素胸時の自然な重力垂れ＆わずかな外広がり平衡点
+    const bareRestY = -(1.0 - braFactor) * spec.dropBare * 0.38;
+    const bareRestX = sideSign * (1.0 - braFactor) * spec.dropBare * 0.16;
+
+    const dx = p.x - bareRestX;
+    const dy = p.y - bareRestY;
+    const dz = p.z;
+
+    // --- 2層目ブラの異方性機械抵抗（ここが現実と同じ質感の核心！） ---
+    // ① アンダーワイヤー下支え：下向き変位(dy < 0)を強力に受け止める（最大4.8倍剛性）
+    let ky = kBase * (1.0 + braFactor * 0.95 * padStiff);
+    if (dy < 0) ky *= (1.0 + braFactor * 3.85 * padStiff);
+    else        ky *= (1.0 + braFactor * 0.55); // 上方向は比較的余裕がある
+
+    // ② サイドボーン横流れ抑止：外側方向(dx * sideSign > 0)を強力にガード（最大5.2倍剛性）
+    let kx = kBase * 0.88 * (1.0 + braFactor * 0.75);
+    if (dx * sideSign > 0) kx *= (1.0 + braFactor * 4.30); // 脇への逃げを抑止！
+    else                   kx *= (1.0 + braFactor * 0.45); // 内側（谷間寄せ）は柔らかく寄る
+
+    // ③ モールドカップ前後剛性（指で押し込む際のパッド弾力）
+    let kz = kBase * 1.15 * (1.0 + braFactor * 1.45 * padStiff);
+
+    // ④ 非線形クーパー靭帯（大きく動くほどしなやかに硬くなる現実の軟組織特性）
+    const r2 = dx * dx + dy * dy + dz * dz;
+    const nl = 1.0 + r2 / (spec.maxDisp * spec.maxDisp + 1e-6) * 2.8;
+
+    // ⑤ 谷間ソフト衝突（左右の胸が内側へ近づくと柔らかく反発＋上前方へむにゅっと逃げる！）
+    const inwardThis = -p.x * sideSign;
+    const inwardOther = other.p.x * sideSign;
+    const cleavageOverlap = (inwardThis + inwardOther) - (0.011 + (1.0 - braFactor) * 0.008);
+    let colFx = 0, colFy = 0, colFz = 0;
+    if (cleavageOverlap > 0) {
+      const cf = cleavageOverlap * kBase * 2.6;
+      colFx = sideSign * cf;
+      colFy = cf * 0.34; // 谷間が潰れると上へむにゅっと盛り上がる！
+      colFz = cf * 0.28; // 前へも少し張る！
+    }
+
+    // ⑥ 慣性力（身体の動きと逆方向に胸が揺れる）＋外部タッチ力＋ホック解放衝撃
+    // 歩行時は左右わずかに逆位相の前後揺れも加味
+    const walkTwist = state.walkOn ? Math.sin(state.walkPhase) * sideSign * 0.45 : 0;
+    const inertiaScale = (0.0042 + spec.soft * 0.0022) * state.softMult * (1.0 - braFactor * 0.48);
+
+    const ax = (-kx * nl * dx - cBase * v.x + colFx) + osc.extF.x - accX * inertiaScale;
+    const ay = (-ky * nl * dy - cBase * v.y + colFy) + osc.extF.y - accY * inertiaScale + supDropImpulseY * 24.0;
+    const az = (-kz * nl * dz - cBase * v.z + colFz) + osc.extF.z - (accZ + walkTwist) * inertiaScale;
+
+    v.x += ax * dt; v.y += ay * dt; v.z += az * dt;
+    p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
+
+    // 物理的限界ソフトクランプ（爆発防止）
+    const lim = spec.maxDisp * (1.0 - braFactor * 0.38);
+    const plen = p.length();
+    if (plen > lim) {
+      p.multiplyScalar(lim / plen);
+      v.multiplyScalar(0.85);
+    }
+
+    // --- 二次表層リップル（脂肪波＆乳首の遅延「ぷるんっ」） ---
+    const kRip = kBase * (0.56 + braFactor * 0.45);
+    const cRip = cBase * (0.52 + braFactor * 0.40);
+    const rsx = (p.x - s.x) * kRip - (vs.x - v.x * 0.35) * cRip;
+    const rsy = (p.y - s.y) * kRip - (vs.y - v.y * 0.35) * cRip;
+    const rsz = (p.z - s.z) * kRip - (vs.z - v.z * 0.35) * cRip;
+    vs.x += rsx * dt; vs.y += rsy * dt; vs.z += rsz * dt;
+    s.x += vs.x * dt; s.y += vs.y * dt; s.z += vs.z * dt;
+
+    // --- 2層目ブラカップの独立遅延（モールドフォームは皮膚より硬く素早く減衰） ---
+    const kBra = kBase * (2.4 * padStiff);
+    const cBra = cBase * 1.9;
+    const btx = p.x * 0.86, bty = p.y * 0.80, btz = p.z * 0.84;
+    bv.x += ((btx - bp.x) * kBra - bv.x * cBra) * dt;
+    bv.y += ((bty - bp.y) * kBra - bv.y * cBra) * dt;
+    bv.z += ((btz - bp.z) * kBra - bv.z * cBra) * dt;
+    bp.x += bv.x * dt; bp.y += bv.y * dt; bp.z += bv.z * dt;
+
+    // --- ポアソン体積保存インデンテーション（指の凹み＆ぷにゅっと戻り） ---
+    const kInd = (180 + braFactor * 240 * padStiff) * softInv;
+    const cInd = (18 + braFactor * 16);
+    osc.indentVel += ((osc.indentTarget - osc.indentDepth) * kInd - osc.indentVel * cInd) * dt;
+    osc.indentDepth = Math.max(0, Math.min(spec.indentMax * 1.35, osc.indentDepth + osc.indentVel * dt));
+
+    // --- 上カップ溢れ（ブラ着用時に下から寄せる／強く押すと上辺からむにゅっと盛り上がる） ---
+    const spillTgt = braFactor * Math.max(0, (p.y * 18.0 + osc.indentDepth * 26.0 - p.z * 10.0) * 0.0085);
+    osc.spill += (spillTgt - osc.spill) * Math.min(1, dt * 16);
+  };
+
+  updateOne(phys.L, phys.R, +1);
+  updateOne(phys.R, phys.L, -1);
+
+  // 歩行・ジャンプに伴う身体全体の微細な上下揺れ（モデル全体も生きているように動く）
+  if (charRoot) {
+    const walkBobY = state.walkOn ? Math.abs(Math.sin(state.walkPhase)) * 0.011 : 0;
+    const walkSwayX = state.walkOn ? Math.sin(state.walkPhase) * 0.005 : 0;
+    const shakeX = phys.shakeAmp > 0.001 ? Math.sin(phys.shakePhase) * phys.shakeAmp * 0.014 : 0;
+    charRoot.position.set(walkSwayX + shakeX, phys.jumpY * 0.14 + walkBobY, 0);
+    charRoot.rotation.z = -(walkSwayX + shakeX) * 1.1;
+  }
+}
+
+/**
+ * 物理計算結果を全アクティブ頂点へ適用（体積保存インデンテーション＋2層位相差＋呼吸）
+ */
+function applyDeformationsToMeshes() {
+  const wA = state.curCupW[0], wF = state.curCupW[1], wI = state.curCupW[2];
+  const wSup = Math.max(0, Math.min(1.08, state.braSupport));
+  const breath = state.breathOn ? Math.sin(state.time * 1.65) * 0.0016 : 0;
+
+  // 一次・二次・ブラ2層目の変位ベクトルを取り出す
+  const pL = phys.L.p, sL = phys.L.s, bpL = phys.L.bp;
+  const pR = phys.R.p, sR = phys.R.s, bpR = phys.R.bp;
+  const ripLx = sL.x - pL.x, ripLy = sL.y - pL.y, ripLz = sL.z - pL.z;
+  const ripRx = sR.x - pR.x, ripRy = sR.y - pR.y, ripRz = sR.z - pR.z;
+
+  const hasIndL = phys.L.indentDepth > 0.00015;
+  const hasIndR = phys.R.indentDepth > 0.00015;
+
+  for (let m = 0; m < deformableMeshes.length; m++) {
+    const entry = deformableMeshes[m];
+    if (!entry.mesh.visible && entry.profile.kind !== 'body') continue;
+
+    // カップやBra_Supportが変わったフレームだけベース頂点を再計算
+    rebuildMorphedBase(entry, wA, wF, wI, wSup, false);
+
+    const { activeIdx, wLeft, wRight, wRipple, wLower, wUpperSpill,
+            morphedPos, posAttr, profile } = entry;
+    const pArr = posAttr.array;
+    const isBody = profile.kind === 'body';
+    const isBraSoft = profile.kind === 'bra_cup' || profile.kind === 'bra_lace';
+    const follow = profile.follow;
+    const ripScale = profile.ripple;
+    const indScale = profile.indent;
+
+    // 2層ブラは独自スプリング変位 bp を混ぜてパッド剛性感を出す
+    const dLx = (isBraSoft ? bpL.x : pL.x) * follow;
+    const dLy = (isBraSoft ? bpL.y : pL.y) * follow;
+    const dLz = (isBraSoft ? bpL.z : pL.z) * follow;
+    const dRx = (isBraSoft ? bpR.x : pR.x) * follow;
+    const dRy = (isBraSoft ? bpR.y : pR.y) * follow;
+    const dRz = (isBraSoft ? bpR.z : pR.z) * follow;
+
+    // ホック緩め・脱衣トランジション時のブラわずかな下垂オフセット
+    const braDropY = isBody ? 0 : state.braDropOffset;
+
+    const len = activeIdx.length;
+    for (let k = 0; k < len; k++) {
+      const idx3 = activeIdx[k] * 3;
+      const bx = morphedPos[idx3];
+      const by = morphedPos[idx3 + 1];
+      const bz = morphedPos[idx3 + 2];
+
+      const wl = wLeft[k];
+      const wr = wRight[k];
+      const wrp = wRipple[k];
+      const wlo = wLower[k];
+
+      // 一次質量変位＋下乳重力ストレッチ＋二次表層リップル＋自然呼吸
+      let ox = wl * dLx + wr * dRx + (wl > wr ? wrp * ripLx : wrp * ripRx) * ripScale * 0.72;
+      let oy = wl * dLy + wr * dRy + (wl > wr ? wrp * ripLy : wrp * ripRy) * ripScale * 0.85
+               + wlo * ((wl > wr ? dLy : dRy) * 0.28) + braDropY + breath * 0.35 * (wl + wr);
+      let oz = wl * dLz + wr * dRz + (wl > wr ? wrp * ripLz : wrp * ripRz) * ripScale * 0.65
+               + breath * (wl + wr);
+
+      // 上カップはみ出し（ブラ着用時に押し込むとカップ上縁の肌がむにゅっと盛り上がる！）
+      if (isBody) {
+        const wup = wUpperSpill[k];
+        if (wup > 0.001) {
+          const sp = bx >= 0 ? phys.L.spill : phys.R.spill;
+          oy += wup * sp * 0.55;
+          oz += wup * sp * 1.15;
+        }
+      }
+
+      // 局所ポアソン体積保存インデンテーション（中心が凹み、周囲リングがぷっくり膨らむ！）
+      if (hasIndL && wl > 0.05 && indScale > 0.05) {
+        const ipt = phys.L.indentPt;
+        const dx = bx - ipt.x, dy = by - ipt.y, dz = bz - ipt.z;
+        const r = Math.hypot(dx, dy, dz) / phys.L.indentRadius;
+        if (r < 2.2) {
+          // 中心ガウス凹み - 周囲リング体積保存隆起（総体積ほぼ保存！）
+          const dent = Math.exp(-r * r * 1.55);
+          const ring = 0.28 * Math.exp(-Math.pow((r - 1.25) / 0.48, 2));
+          const mag = (-dent + ring) * phys.L.indentDepth * indScale * Math.min(1, wl * 1.8);
+          const n = phys.L.indentNrm;
+          ox += n.x * mag; oy += n.y * mag; oz += n.z * mag;
+        }
+      }
+      if (hasIndR && wr > 0.05 && indScale > 0.05) {
+        const ipt = phys.R.indentPt;
+        const dx = bx - ipt.x, dy = by - ipt.y, dz = bz - ipt.z;
+        const r = Math.hypot(dx, dy, dz) / phys.R.indentRadius;
+        if (r < 2.2) {
+          const dent = Math.exp(-r * r * 1.55);
+          const ring = 0.28 * Math.exp(-Math.pow((r - 1.25) / 0.48, 2));
+          const mag = (-dent + ring) * phys.R.indentDepth * indScale * Math.min(1, wr * 1.8);
+          const n = phys.R.indentNrm;
+          ox += n.x * mag; oy += n.y * mag; oz += n.z * mag;
+        }
+      }
+
+      pArr[idx3]     = bx + ox;
+      pArr[idx3 + 1] = by + oy;
+      pArr[idx3 + 2] = bz + oz;
+    }
+
+    posAttr.needsUpdate = true;
+  }
+}
+
+// ============================================================================
+// 6. インタラクティブ・ダイレクトタッチ（触る・押す・揉む・寄せる・弾く）
+// ============================================================================
+const raycaster = new THREE.Raycaster();
+const ptrNdc = new THREE.Vector2();
+const dragPlane = new THREE.Plane();
+const dragStartWorld = new THREE.Vector3();
+const dragCurWorld = new THREE.Vector3();
+const dragPrevWorld = new THREE.Vector3();
+
+const touchState = {
+  active: false,
+  side: null, // 'L' | 'R'
+  osc: null,
+  pointerId: null,
+  hitNormal: new THREE.Vector3(0, 0, 1),
+  holdTime: 0,
+  lastVelWorld: new THREE.Vector3(),
+};
+
+function getNdc(ev) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  ptrNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+  ptrNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+function raycastBust(ev) {
+  if (!bodyMesh) return null;
+  getNdc(ev);
+  raycaster.setFromCamera(ptrNdc, camera);
+  const targets = state.braMode === 'off' ? hitTargetsBody : [...hitTargetsBra, ...hitTargetsBody];
+  const hits = raycaster.intersectObjects(targets, false);
+  for (const h of hits) {
+    const p = h.point;
+    // 胸〜ブラのインタラクション可能領域かチェック
+    if (p.z > 0.032 && p.y > -0.145 && p.y < 0.115 && Math.abs(p.x) < 0.155) {
+      return h;
+    }
+  }
+  return null;
+}
+
+function onPointerDown(ev) {
+  if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+  const hit = raycastBust(ev);
+  if (!hit) return;
+
+  // 胸・ブラに当たった → OrbitControlsを一時停止してダイレクト物理タッチ開始！
+  controls.enabled = false;
+  renderer.domElement.classList.add('touch-active');
+  renderer.domElement.setPointerCapture(ev.pointerId);
+
+  const side = hit.point.x >= 0 ? 'L' : 'R';
+  const osc = side === 'L' ? phys.L : phys.R;
+  const spec = CUP_SPECS[state.cup];
+  const braFactor = state.braSupport;
+
+  // 接触法線をワールド空間へ
+  const nrm = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
+                       : new THREE.Vector3(side === 'L' ? 0.25 : -0.25, 0, 0.95).normalize();
+
+  touchState.active = true;
+  touchState.side = side;
+  touchState.osc = osc;
+  touchState.pointerId = ev.pointerId;
+  touchState.hitNormal.copy(nrm);
+  touchState.holdTime = 0;
+  touchState.lastVelWorld.set(0, 0, 0);
+
+  dragStartWorld.copy(hit.point);
+  dragCurWorld.copy(hit.point);
+  dragPrevWorld.copy(hit.point);
+
+  // カメラ視線に垂直なドラッグ平面を作成
+  const camDir = new THREE.Vector3();
+  camera.getWorldDirection(camDir);
+  dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), hit.point);
+
+  // 局所インデンテーションをセット
+  osc.indentPt.copy(hit.point);
+  osc.indentNrm.copy(nrm);
+  osc.indentRadius = state.touchMode === 'poke' ? 0.036 : 0.048;
+
+  // ブラ着用時はモールドパッドが指の沈み込みを受け止める！素胸は深く柔らかく沈む！
+  const depthScale = (1.0 - braFactor * 0.56) * (state.touchMode === 'poke' ? 1.15 : 0.72) * state.softMult;
+  osc.indentTarget = spec.indentMax * depthScale;
+
+  if (state.touchMode === 'flick') {
+    // 弾きモード：即座に鋭い波紋＆反動インパルス！
+    const imp = (0.14 + spec.soft * 0.08) * state.softMult * (1.0 - braFactor * 0.45);
+    osc.v.addScaledVector(nrm, -imp * 0.85);
+    osc.v.y += imp * 0.55;
+    osc.vs.addScaledVector(nrm, -imp * 0.65);
+    osc.indentVel += 0.35;
+  }
+
+  updateTouchIndicator(hit.point, nrm, braFactor);
+}
+
+function onPointerMove(ev) {
+  if (!touchState.active) {
+    // ホバー時のカーソル変化（触れるエリアが直感的にわかる）
+    const hit = raycastBust(ev);
+    renderer.domElement.classList.toggle('touch-hover', Boolean(hit));
+    return;
+  }
+  if (ev.pointerId !== touchState.pointerId) return;
+
+  getNdc(ev);
+  raycaster.setFromCamera(ptrNdc, camera);
+  if (!raycaster.ray.intersectPlane(dragPlane, dragCurWorld)) return;
+
+  const delta = dragCurWorld.clone().sub(dragStartWorld);
+  const stepV = dragCurWorld.clone().sub(dragPrevWorld);
+  dragPrevWorld.copy(dragCurWorld);
+  touchState.lastVelWorld.lerp(stepV.multiplyScalar(55), 0.45);
+
+  const osc = touchState.osc;
+  const spec = CUP_SPECS[state.cup];
+  const braFactor = state.braSupport;
+
+  if (state.touchMode === 'grab') {
+    // 揉む・持ち上げる・谷間へ寄せる！
+    const gain = (165 + spec.soft * 55) * (1.0 - braFactor * 0.32);
+    osc.extF.set(
+      THREE.MathUtils.clamp(delta.x * gain, -18, 18),
+      THREE.MathUtils.clamp(delta.y * gain, -18, 18),
+      THREE.MathUtils.clamp((delta.z - 0.012) * gain * 0.65, -14, 12)
+    );
+    // 指が動いた場所へ凹み中心も滑らかに追従
+    osc.indentPt.lerp(dragCurWorld, 0.22);
+    const dragDepth = (0.58 + Math.min(0.65, delta.length() * 8.0)) * (1.0 - braFactor * 0.54);
+    osc.indentTarget = spec.indentMax * dragDepth * state.softMult;
+  } else if (state.touchMode === 'poke') {
+    // 指で押し込むモード：ドラッグ量に応じてさらにずぶっと深く押し込む！
+    const pushExtra = Math.min(1.35, 0.85 + delta.length() * 14.0);
+    const depthScale = pushExtra * (1.0 - braFactor * 0.56) * state.softMult;
+    osc.indentTarget = spec.indentMax * depthScale;
+    const fMag = (4.8 + pushExtra * 6.5) * (1.0 - braFactor * 0.25);
+    osc.extF.copy(touchState.hitNormal).multiplyScalar(-fMag);
+    osc.extF.x += delta.x * 65;
+    osc.extF.y += delta.y * 65;
+  } else if (state.touchMode === 'flick') {
+    osc.extF.set(stepV.x * 160, stepV.y * 160, -2.5);
+  }
+
+  updateTouchIndicator(osc.indentPt, touchState.hitNormal, braFactor);
+}
+
+function endTouch() {
+  if (!touchState.active) return;
+  const osc = touchState.osc;
+  const braFactor = state.braSupport;
+  const spec = CUP_SPECS[state.cup];
+
+  // 指を離した瞬間の速度を反動スイングに反映（弾いて離すと「ぷるるんっ！」）
+  const releaseGain = (0.55 + spec.soft * 0.22) * (1.0 - braFactor * 0.42) * state.softMult;
+  osc.v.addScaledVector(touchState.lastVelWorld, releaseGain);
+  osc.vs.addScaledVector(touchState.lastVelWorld, releaseGain * 0.65);
+
+  // 押し込み＆外力をリリース
+  osc.extF.set(0, 0, 0);
+  osc.indentTarget = 0;
+
+  touchState.active = false;
+  touchState.osc = null;
+  touchState.pointerId = null;
+  touchIndicator.visible = false;
+  controls.enabled = true;
+  renderer.domElement.classList.remove('touch-active');
+}
+
+function updateTouchIndicator(pt, nrm, braFactor) {
+  touchIndicator.visible = true;
+  touchIndicator.position.copy(pt).addScaledVector(nrm, 0.004);
+  touchIndicator.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), nrm);
+  // ブラ着用時はパッドの張力を表すブルーピンク、素胸は柔らかなローズピンク
+  ringMat.color.setHex(braFactor > 0.5 ? 0x6f9be6 : 0xe86492);
+  const s = 0.85 + (touchState.osc ? touchState.osc.indentDepth * 28.0 : 0);
+  touchIndicator.scale.setScalar(s);
+}
+
+renderer.domElement.addEventListener('pointerdown', onPointerDown);
+window.addEventListener('pointermove', onPointerMove);
+window.addEventListener('pointerup', endTouch);
+window.addEventListener('pointercancel', endTouch);
+
+// ============================================================================
+// 7. テクスチャ動的ロード＆全8種ブラ切替（glTF規約 flipY=false 厳守！）
+// ============================================================================
+const texLoader = new THREE.TextureLoader();
+const texCache = new Map();
+
+function loadTex(url, isColor, repeat = true) {
+  const key = `${url}|${isColor}|${repeat}`;
+  if (texCache.has(key)) return Promise.resolve(texCache.get(key));
+  return new Promise((resolve, reject) => {
+    texLoader.load(url, (tex) => {
+      tex.flipY = false; // glTF/GLB UV 規約必須！
+      tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      tex.needsUpdate = true;
+      texCache.set(key, tex);
+      resolve(tex);
+    }, undefined, reject);
+  });
+}
+
+function setPartsVisible(name, vis) {
+  const list = partsByName.get(name);
+  if (list) list.forEach(m => { m.visible = vis; });
+}
+
+function applyBraVisibility() {
+  const design = BRA_DESIGNS.find(d => d.id === state.designId) || BRA_DESIGNS[0];
+  const showAny = state.braMode !== 'off';
+
+  const baseParts = [
+    'Bra_Cup_Mold_L', 'Bra_Cup_Mold_R', 'Bra_SideBone_L', 'Bra_SideBone_R',
+    'Bra_Wire_Channel', 'Bra_Gore', 'Bra_Ribbon',
+    'Bra_Band', 'Bra_Band_Trim', 'Bra_Clasp', 'Bra_Rings',
+  ];
+  baseParts.forEach(n => setPartsVisible(n, showAny));
+
+  setPartsVisible('Bra_Lace_L',        showAny && design.showLace);
+  setPartsVisible('Bra_Lace_R',        showAny && design.showLace);
+  setPartsVisible('Bra_UnderLace',     showAny && design.showUnderLace);
+  setPartsVisible('Bra_Straps',        showAny && !design.doubleStrap);
+  setPartsVisible('Bra_Straps_Double', showAny && design.doubleStrap);
+  setPartsVisible('Bra_Ruffle_05',     showAny && design.showRuffle);
+  setPartsVisible('Bra_Charm',         showAny && design.showCharm);
+
+  // ホック緩めモード時はブラ全体がわずかに緩んだ印象（わずかに透過なし・下に3mm緩み＋物理支持45%）
+  state.braDropOffset = state.braMode === 'loose' ? -0.0042 : 0.0;
+}
+
+async function applyBraDesign(designId, showMsg = true) {
+  const design = BRA_DESIGNS.find(d => d.id === designId);
+  if (!design) return;
+  state.designId = designId;
+  document.getElementById('design-label').textContent = `${design.id} ${design.name}`;
+  document.querySelectorAll('.bra-card').forEach(el => el.classList.toggle('active', el.dataset.id === designId));
+
+  // ソリッドカラー系マテリアル即座反映
+  const setCol = (matName, hex, rough = null) => {
+    const mat = materialsByName.get(matName);
+    if (!mat) return;
+    mat.color.set(hex);
+    if (rough !== null) mat.roughness = rough;
+    mat.needsUpdate = true;
+  };
+  setCol('Mat_Bra_Lining',   design.colors.lining);
+  setCol('Mat_Bra_SideBone', design.colors.sidebone);
+  setCol('Mat_Bra_Trim',     design.colors.trim);
+  setCol('Mat_Bra_Ribbon',   design.colors.ribbon, design.id === '04' ? 0.20 : 0.25);
+  setCol('Mat_Bra_Strap',    design.colors.strap);
+  setCol('Mat_Bra_Ruffle',   design.colors.ruffle);
+  setCol('Mat_Bra_Metal',    design.colors.metal);
+  setCol('Mat_Bra_Pearl',    design.colors.pearl);
+
+  applyBraVisibility();
+
+  // テクスチャを並列で高速ロード＆差し替え
+  try {
+    const jobs = [
+      loadTex(design.moldCol, true,  true),
+      loadTex(design.moldNrm, false, true),
+      loadTex(design.bandCol, true,  true),
+      loadTex(design.bandNrm, false, true),
+    ];
+    if (design.laceCol) jobs.push(loadTex(design.laceCol, true,  false));
+    if (design.laceNrm) jobs.push(loadTex(design.laceNrm, false, false));
+
+    const loaded = await Promise.all(jobs);
+    if (state.designId !== designId) return; // 連打時の古い非同期完了を無視
+
+    const matMold = materialsByName.get('Mat_Bra_Mold');
+    if (matMold) {
+      matMold.map = loaded[0];
+      matMold.normalMap = loaded[1];
+      matMold.color.setHex(0xffffff);
+      matMold.needsUpdate = true;
+    }
+    const matBand = materialsByName.get('Mat_Bra_Band');
+    if (matBand) {
+      matBand.map = loaded[2];
+      matBand.normalMap = loaded[3];
+      matBand.color.setHex(0xffffff);
+      matBand.needsUpdate = true;
+    }
+    const matLace = materialsByName.get('Mat_Bra_Lace');
+    if (matLace && design.laceCol && loaded[4]) {
+      matLace.map = loaded[4];
+      matLace.normalMap = loaded[5] || matLace.normalMap;
+      matLace.color.setHex(0xffffff);
+      matLace.needsUpdate = true;
+    }
+
+    if (showMsg) showToast(`ブラ変更: ${design.id} ${design.jp}`);
+  } catch (err) {
+    console.warn('Texture swap warning:', err);
+  }
+}
+
+// ============================================================================
+// 8. GLB読み込み＆マテリアル品質アップグレード
+// ============================================================================
+const loaderEl = document.getElementById('loader');
+const loaderFill = document.getElementById('loader-fill');
+const loaderText = document.getElementById('loader-text');
+
+const gltfLoader = new GLTFLoader();
+gltfLoader.load(
+  'assets/character_v2.glb?v=2',
+  (gltf) => {
+    charRoot = gltf.scene;
+    scene.add(charRoot);
+
+    // パーツ名（GLBのノード名 or 親Group名）ごとにメッシュを整理
+    const knownParts = new Set([
+      'Body_Torso', 'Hair_Long',
+      'Bra_Cup_Mold_L', 'Bra_Cup_Mold_R', 'Bra_Lace_L', 'Bra_Lace_R',
+      'Bra_SideBone_L', 'Bra_SideBone_R', 'Bra_Wire_Channel', 'Bra_Gore',
+      'Bra_Ribbon', 'Bra_Charm', 'Bra_Band', 'Bra_Band_Trim',
+      'Bra_UnderLace', 'Bra_Clasp', 'Bra_Straps', 'Bra_Straps_Double',
+      'Bra_Rings', 'Bra_Ruffle_05',
+    ]);
+
+    charRoot.traverse((obj) => {
+      if (obj.name === 'Hair_Long') hairRoot = obj;
+      if (!obj.isMesh) return;
+
+      // 自分の名前か親の名前から正規パーツ名を特定（2マテリアル分割対応）
+      let partName = obj.name;
+      if (!knownParts.has(partName) && obj.parent && knownParts.has(obj.parent.name)) {
+        partName = obj.parent.name;
+      }
+
+      if (!partsByName.has(partName)) partsByName.set(partName, []);
+      partsByName.get(partName).push(obj);
+
+      // シャドウ＆描画順最適化（透過レースのソート破綻を完全防止）
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      if (partName === 'Body_Torso') {
+        bodyMesh = obj;
+        obj.renderOrder = 0;
+        hitTargetsBody.push(obj);
+      } else if (partName.startsWith('Bra_Lace') || partName === 'Bra_UnderLace') {
+        obj.renderOrder = 5;
+        obj.castShadow = false;
+      } else if (partName.startsWith('Bra_')) {
+        obj.renderOrder = 2;
+        if (partName.startsWith('Bra_Cup_Mold') || partName === 'Bra_Ruffle_05') {
+          hitTargetsBra.push(obj);
+        }
+      } else if (partName === 'Hair_Long') {
+        obj.renderOrder = 3;
+      }
+
+      // マテリアルを名前登録＆PBR微調整
+      const mat = obj.material;
+      if (mat && mat.name) {
+        materialsByName.set(mat.name, mat);
+        if (mat.name === 'Mat_Body_Skin') {
+          // 日本人女性の柔らかなセミリアル素肌質感（プラスチック光沢を抑える）
+          mat.roughness = 0.62;
+          mat.metalness = 0.0;
+          if ('envMapIntensity' in mat) mat.envMapIntensity = 0.42;
+          if ('sheen' in mat) { mat.sheen = 0.28; mat.sheenRoughness = 0.68; mat.sheenColor = new THREE.Color(0xfff0ec); }
+        } else if (mat.name === 'Mat_Bra_Lace') {
+          mat.transparent = true;
+          mat.depthWrite = false;
+          mat.alphaTest = 0.02;
+          mat.side = THREE.DoubleSide;
+          if (mat.normalScale) mat.normalScale.set(1.15, 1.15);
+        } else if (mat.name === 'Mat_Bra_Mold' || mat.name === 'Mat_Bra_Band') {
+          mat.side = THREE.DoubleSide;
+          if ('sheen' in mat) { mat.sheen = 0.35; mat.sheenRoughness = 0.6; }
+        } else if (mat.name === 'Mat_Bra_SideBone') {
+          if (mat.normalScale) mat.normalScale.set(1.25, 1.25);
+        } else if (mat.name === 'Mat_Hair_DarkBrown') {
+          mat.side = THREE.DoubleSide;
+          mat.roughness = 0.44;
+          if ('envMapIntensity' in mat) mat.envMapIntensity = 0.45;
+        }
+        mat.needsUpdate = true;
+      }
+
+      // ボディと全ブラパーツをCPU 2層物理変形エンジンへ登録
+      if (partName === 'Body_Torso' || partName.startsWith('Bra_')) {
+        prepareDeformableMesh(obj, partName);
+      }
+    });
+
+    // 初期状態（Dカップ・01 Sweet Lace・ブラ着用）適用
+    applyBraVisibility();
+    loaderFill.style.width = '100%';
+    loaderText.textContent = '準備完了！';
+    setTimeout(() => loaderEl.classList.add('hidden'), 260);
+  },
+  (xhr) => {
+    if (xhr.total > 0) {
+      const pct = Math.min(98, Math.round((xhr.loaded / xhr.total) * 100));
+      loaderFill.style.width = `${pct}%`;
+      loaderText.textContent = `3Dモデル読み込み中... ${pct}%`;
+    }
+  },
+  (err) => {
+    console.error('GLB load failed:', err);
+    loaderText.textContent = 'モデルの読み込みに失敗しました。リロードしてください。';
+  }
+);
+
+// ============================================================================
+// 9. カメラプリセット滑らか遷移
+// ============================================================================
+const CAM_PRESETS = {
+  ref34:    { pos: [0.27,  0.035,  0.67], tgt: [0.00, -0.012,  0.025] },
+  front:    { pos: [0.00,  0.015,  0.72], tgt: [0.00, -0.014,  0.025] },
+  bust:     { pos: [0.10,  0.035,  0.39], tgt: [0.00, -0.004,  0.085] },
+  sidebone: { pos: [0.38,  0.005,  0.22], tgt: [0.085, -0.018, 0.015] },
+  back:     { pos: [0.00,  0.025, -0.72], tgt: [0.00, -0.012, -0.010] },
+};
+
+let camAnim = null;
+function goCameraPreset(key) {
+  const pr = CAM_PRESETS[key];
+  if (!pr) return;
+  camAnim = {
+    t: 0, dur: 0.55,
+    p0: camera.position.clone(), p1: new THREE.Vector3(...pr.pos),
+    t0: controls.target.clone(), t1: new THREE.Vector3(...pr.tgt),
+  };
+  document.querySelectorAll('.cam-btn').forEach(b => b.classList.toggle('active', b.dataset.cam === key));
+}
+
+// ユーザーが手動でカメラを動かしたら自動遷移を解除
+controls.addEventListener('start', () => { camAnim = null; });
+
+// ============================================================================
+// 10. UIコントロール構築＆イベント接続
+// ============================================================================
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+}
+
+function updateBadges() {
+  const spec = CUP_SPECS[state.cup];
+  const modeLabel = state.braMode === 'on' ? '着用' : state.braMode === 'loose' ? 'ホック緩め' : '素胸';
+  document.getElementById('status-badge').textContent = `${state.cup} / ${modeLabel}`;
+  document.getElementById('cup-info').textContent = `${state.cup}カップ · ${spec.mass}g`;
+  document.getElementById('bra-state-label').textContent =
+    state.braMode === 'on' ? 'ワイヤー支持 100%' : state.braMode === 'loose' ? 'ワイヤー支持 45%' : 'フリー（素胸 0%）';
+}
+
+// カップボタン A〜I 生成
+const cupGrid = document.getElementById('cup-grid');
+Object.keys(CUP_SPECS).forEach((cup) => {
+  const btn = document.createElement('button');
+  btn.className = 'cup-btn' + (cup === state.cup ? ' active' : '');
+  btn.textContent = cup;
+  btn.dataset.cup = cup;
+  btn.addEventListener('click', () => {
+    const prevMass = CUP_SPECS[state.cup].mass;
+    state.cup = cup;
+    state.tgtCupW = [...CUP_SPECS[cup].weights];
+    cupGrid.querySelectorAll('.cup-btn').forEach(b => b.classList.toggle('active', b.dataset.cup === cup));
+    // サイズ変更時に自然なぷるんとした変化インパルスを与える
+    const dm = (CUP_SPECS[cup].mass - prevMass) / 700;
+    phys.L.v.y -= dm * 0.08; phys.R.v.y -= dm * 0.08;
+    phys.L.v.z += dm * 0.04; phys.R.v.z += dm * 0.04;
+    updateBadges();
+    showToast(`${cup}カップ（片胸 ${CUP_SPECS[cup].mass}g）へ変更`);
+  });
+  cupGrid.appendChild(btn);
+});
+
+// 全8種ブラカード生成
+const braGrid = document.getElementById('bra-grid');
+BRA_DESIGNS.forEach((d) => {
+  const card = document.createElement('button');
+  card.className = 'bra-card' + (d.id === state.designId ? ' active' : '');
+  card.dataset.id = d.id;
+  card.innerHTML = `<span class="bra-swatch" style="background:${d.swatch}"></span>
+    <span class="bra-meta"><div class="bra-num">${d.id}</div><div class="bra-name">${d.name}</div></span>`;
+  card.addEventListener('click', () => {
+    if (state.braMode === 'off') setBraMode('on');
+    applyBraDesign(d.id, true);
+  });
+  braGrid.appendChild(card);
+});
+
+// ブラ着用状態切替（ホックを外す瞬間の重力落下解放バウンド！）
+function setBraMode(mode) {
+  const prev = state.braMode;
+  state.braMode = mode;
+  document.querySelectorAll('[data-bra-mode]').forEach(b => b.classList.toggle('active', b.dataset.braMode === mode));
+
+  const spec = CUP_SPECS[state.cup];
+  if (mode === 'on') {
+    state.braSupportTarget = 1.0;
+    // 着けた瞬間のソフトな持ち上げ感
+    if (prev !== 'on') {
+      phys.L.v.y += 0.08; phys.R.v.y += 0.08;
+      phys.L.v.x -= 0.04; phys.R.v.x += 0.04;
+    }
+    showToast('ブラ着用（ワイヤー・サイドボーン・パッド2層支持）');
+  } else if (mode === 'loose') {
+    state.braSupportTarget = 0.45;
+    if (prev === 'on') {
+      const drop = 0.11 + spec.soft * 0.05;
+      phys.L.v.y -= drop; phys.R.v.y -= drop * 0.96;
+      phys.L.v.x += drop * 0.25; phys.R.v.x -= drop * 0.25;
+    }
+    showToast('ホック緩め（支持力低下・揺れ増加）');
+  } else {
+    state.braSupportTarget = 0.0;
+    // ホックを外して解放！大きいカップほどズシン＆ぷるんっと自然に垂れ揺れる！
+    if (prev !== 'off') {
+      const drop = (0.16 + spec.soft * 0.095) * state.softMult;
+      phys.L.v.y -= drop * 1.03; phys.R.v.y -= drop * 0.97;
+      phys.L.v.x += drop * 0.28; phys.R.v.x -= drop * 0.28;
+      phys.L.vs.y -= drop * 0.45; phys.R.vs.y -= drop * 0.45;
+    }
+    showToast('ブラを外しました（素胸ダイレクト物理モード）');
+  }
+
+  applyBraVisibility();
+  updateBadges();
+}
+
+document.querySelectorAll('[data-bra-mode]').forEach(btn => {
+  btn.addEventListener('click', () => setBraMode(btn.dataset.braMode));
+});
+
+// タッチモード切替
+document.querySelectorAll('[data-touch-mode]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.touchMode = btn.dataset.touchMode;
+    document.querySelectorAll('[data-touch-mode]').forEach(b => b.classList.toggle('active', b === btn));
+  });
+});
+
+// 柔らかさスライダー
+const softSlider = document.getElementById('soft-slider');
+softSlider.addEventListener('input', () => {
+  state.softMult = parseFloat(softSlider.value);
+  const tag = state.softMult < 0.85 ? 'ハリ強め' : state.softMult > 1.2 ? '超やわらか' : 'リアル標準';
+  document.getElementById('soft-val').textContent = `${tag} (${state.softMult.toFixed(2)}x)`;
+});
+
+// モーションボタン
+document.getElementById('btn-jump').addEventListener('click', () => {
+  phys.jumping = true;
+  phys.jumpY = 0.001;
+  phys.jumpVy = 2.65;
+  // 跳び上がり瞬間の下向き慣性
+  const spec = CUP_SPECS[state.cup];
+  const kick = (0.09 + spec.soft * 0.04) * (1.0 - state.braSupport * 0.45);
+  phys.L.v.y -= kick; phys.R.v.y -= kick;
+});
+
+document.getElementById('btn-shake').addEventListener('click', () => {
+  phys.shakeAmp = 1.0;
+  phys.shakePhase = 0;
+  const spec = CUP_SPECS[state.cup];
+  const imp = (0.14 + spec.soft * 0.05) * (1.0 - state.braSupport * 0.50);
+  phys.L.v.x += imp; phys.R.v.x += imp;
+});
+
+const btnWalk = document.getElementById('btn-walk');
+btnWalk.addEventListener('click', () => {
+  state.walkOn = !state.walkOn;
+  btnWalk.classList.toggle('active', state.walkOn);
+  btnWalk.textContent = `歩行揺れ: ${state.walkOn ? 'ON' : 'OFF'}`;
+});
+
+const btnBreath = document.getElementById('btn-breath');
+btnBreath.addEventListener('click', () => {
+  state.breathOn = !state.breathOn;
+  btnBreath.classList.toggle('active', state.breathOn);
+  btnBreath.textContent = `呼吸: ${state.breathOn ? 'ON' : 'OFF'}`;
+});
+
+const btnHair = document.getElementById('btn-hair');
+btnHair.addEventListener('click', () => {
+  state.hairOn = !state.hairOn;
+  if (hairRoot) hairRoot.visible = state.hairOn;
+  btnHair.classList.toggle('active', state.hairOn);
+  btnHair.textContent = `ロングヘア: ${state.hairOn ? 'ON' : 'OFF'}`;
+});
+
+const btnHud = document.getElementById('btn-hud');
+btnHud.addEventListener('click', () => {
+  state.hudOn = !state.hudOn;
+  document.getElementById('hud').classList.toggle('hidden', !state.hudOn);
+  btnHud.classList.toggle('active', state.hudOn);
+  btnHud.textContent = `物理HUD: ${state.hudOn ? 'ON' : 'OFF'}`;
+});
+
+document.querySelectorAll('.cam-btn').forEach(btn => {
+  btn.addEventListener('click', () => goCameraPreset(btn.dataset.cam));
+});
+
+const panel = document.getElementById('panel');
+const panelToggle = document.getElementById('panel-toggle');
+panelToggle.addEventListener('click', () => {
+  panel.classList.toggle('collapsed');
+  panelToggle.textContent = panel.classList.contains('collapsed') ? '▶' : '◀';
+});
+
+// デバッグ＆自動テスト用グローバルフック
+window.__sim = { state, phys, setBraMode, applyBraDesign, goCameraPreset, CUP_SPECS, BRA_DESIGNS };
+
+// ============================================================================
+// 11. メインループ（240Hz固定物理サブステップ＋60fps滑らか描画）
+// ============================================================================
+let lastTime = performance.now();
+let fpsAccum = 0, fpsFrames = 0, hudTimer = 0;
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const rawDt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  state.time += rawDt;
+
+  // カップモーフを滑らかに補間
+  const lerpK = 1.0 - Math.exp(-rawDt * 12.0);
+  for (let i = 0; i < 3; i++) {
+    state.curCupW[i] += (state.tgtCupW[i] - state.curCupW[i]) * lerpK;
+  }
+
+  // 4サブステップ（約240Hz）で超安定・現実挙動の2層物理積分
+  const SUBS = 4;
+  const subDt = rawDt / SUBS;
+  for (let s = 0; s < SUBS; s++) {
+    stepPhysicsSub(subDt);
+  }
+
+  // 頂点ソフトボディ更新
+  if (deformableMeshes.length > 0) {
+    applyDeformationsToMeshes();
+  }
+
+  // カメラプリセットアニメーション
+  if (camAnim) {
+    camAnim.t += rawDt / camAnim.dur;
+    const u = Math.min(1, camAnim.t);
+    const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    camera.position.lerpVectors(camAnim.p0, camAnim.p1, e);
+    controls.target.lerpVectors(camAnim.t0, camAnim.t1, e);
+    if (u >= 1) camAnim = null;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+
+  // HUD更新（約12Hzで軽量更新）
+  fpsAccum += rawDt; fpsFrames++; hudTimer += rawDt;
+  if (hudTimer >= 0.08 && state.hudOn) {
+    hudTimer = 0;
+    const spec = CUP_SPECS[state.cup];
+    const supPct = Math.round(Math.min(100, Math.max(0, state.braSupport * 100)));
+    const maxIndM = Math.max(phys.L.indentDepth, phys.R.indentDepth);
+    const indMm = maxIndM * 1000;
+    // 組織＋ブラパッドの反発力（ニュートン概算）
+    const resistN = maxIndM * (185 + state.braSupport * 310) / state.softMult;
+    const dispL = phys.L.p.length() * 1000;
+    const dispR = phys.R.p.length() * 1000;
+
+    document.getElementById('hud-mass').textContent = `${spec.mass}g · ${spec.freq.toFixed(2)}Hz`;
+    document.getElementById('hud-support').textContent = `${supPct}%`;
+    document.getElementById('hud-bar-wire').style.width = `${supPct}%`;
+    document.getElementById('hud-indent').textContent = `${indMm.toFixed(1)} mm · ${resistN.toFixed(1)} N`;
+    document.getElementById('hud-bar-indent').style.width = `${Math.min(100, (indMm / (spec.indentMax * 1000)) * 100)}%`;
+    document.getElementById('hud-disp').textContent = `${dispL.toFixed(1)} / ${dispR.toFixed(1)} mm`;
+
+    if (fpsAccum >= 0.5) {
+      document.getElementById('hud-fps').textContent = `${Math.round(fpsFrames / fpsAccum)} FPS`;
+      fpsAccum = 0; fpsFrames = 0;
+    }
+  }
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+updateBadges();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
